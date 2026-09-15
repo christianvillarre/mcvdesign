@@ -108,15 +108,23 @@ mmBall.add(
       const pushStrength = 5;
 
       if (window.scrollY < 50) {
-        gsap.from(ball, {
-          scale: 0,
-          duration: 1.4,
-          delay: 0.5,
-          ease: "power3.out",
-          overwrite: "auto"
-        });
-      }
-
+  gsap.fromTo(ball,
+    {
+      opacity: 0,
+      clipPath: "circle(0% at 50% 50%)",
+      scale: 0.95
+    },
+    {
+      opacity: 1,
+      clipPath: "circle(75% at 50% 50%)",
+      scale: 1,
+      duration: 1.4,
+      delay: 0.5,
+      ease: "expo.out",
+      overwrite: "auto"
+    }
+  );
+}
       // Spin (independent)
       const spin = gsap.to(ball, {
         rotation: "+=360",

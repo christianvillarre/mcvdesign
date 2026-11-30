@@ -259,18 +259,6 @@
     void main() {
       vec2 uv = roomUV(v_uv);
       vec3 color = samplePhoto( uv).rgb;
-      // Low-amplitude monochrome radio static stays attached to the image,
-      // under the reveal and charcoal trails, rather than over the interface.
-      // Keep noise inputs bounded. Large sine-hash arguments lose precision
-      // over time and can wipe out the static along a diagonal threshold.
-      float radioFrame = mod(floor(u_time * 12.0), 256.0);
-      vec2 radioPixel = mod(floor(gl_FragCoord.xy), 256.0);
-      vec3 radioHash = fract(vec3(radioPixel.x, radioPixel.y, radioFrame) * vec3(.1031, .1030, .0973));
-      radioHash += dot(radioHash, radioHash.yxz + 19.19);
-      float radioNoise = fract((radioHash.x + radioHash.y) * radioHash.z) - .5;
-      float radioLines = sin(gl_FragCoord.y * 1.6 + radioFrame * .2) * .004;
-      float noiseStrength = u_resolution.x <= 700.0 ? .22 : (u_resolution.x <= 1100.0 ? .40 : .55);
-      color = clamp(color + vec3(radioNoise * .080 + radioLines) * noiseStrength, 0.0, 1.0);
       float burn = 0.0;
       float burnFreshness = 0.0;
       vec2 aspect = vec2(u_resolution.x / u_resolution.y, 1.0);
@@ -754,7 +742,7 @@
   if (portrait.complete) loadImage();
 
   function resize() {
-    const ratio = Math.min(devicePixelRatio || 1, 1.5);
+    const ratio = Math.min(devicePixelRatio || 1, innerWidth <= 700 ? 3 : 2);
     canvas.width = Math.round(innerWidth * ratio);
     canvas.height = Math.round(innerHeight * ratio);
     if (!rendererReady) return;

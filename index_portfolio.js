@@ -2,9 +2,87 @@
   'use strict';
   const canvas = document.querySelector('#scene');
   const portrait = document.querySelector('.portrait');
-  const framedArtwork = document.querySelector('.framed-artwork');
   const motionButton = document.querySelector('.motion-toggle');
   const loadingVignette = document.querySelector('.loading-vignette');
+  const heroTitle = document.querySelector('.hero-title');
+  const loadingBrand = document.querySelector('.loading-brand');
+  const titleThreshold = document.querySelector('#title-erosion-threshold');
+  const titleLightFront = document.querySelector('#title-light-front');
+  const titleLightSettled = document.querySelector('#title-light-settled');
+  const titleReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  // Seed the light once per visit: scattered soft pools grow together as the
+  // existing threshold advances, without adding work to the animation loop.
+  const titleGrowthField = document.querySelector('#title-growth-field');
+  const titleNoise = document.querySelector('#title-erosion feTurbulence');
+  if (titleGrowthField && titleNoise) {
+    titleNoise.setAttribute('seed', String(1 + Math.floor(Math.random() * 999)));
+    const pools = Array.from({ length: 5 }, (_, index) => ({
+      x: 20 + index * 90 + (Math.random() - .5) * 48,
+      y: 15 + Math.random() * 70,
+      radius: 95 + Math.random() * 65,
+      light: .84 + Math.random() * .16
+    }));
+    const gradients = pools.map((pool, index) =>
+      '<radialGradient id="p' + index + '"><stop stop-color="white" stop-opacity="' + pool.light.toFixed(3) +
+      '"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>').join('');
+    const lights = pools.map((pool, index) =>
+      '<circle cx="' + pool.x.toFixed(1) + '" cy="' + pool.y.toFixed(1) + '" r="' + pool.radius.toFixed(1) +
+      '" fill="url(#p' + index + ')"/>').join('');
+    const field = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100" viewBox="0 0 400 100">' +
+      '<defs>' + gradients + '</defs><path fill="black" d="M0 0h400v100H0z"/>' + lights + '</svg>';
+    titleGrowthField.setAttribute('href', 'data:image/svg+xml,' + encodeURIComponent(field));
+  }
+  const brandFilter = document.querySelector('#title-erosion').cloneNode(true);
+  brandFilter.id = 'brand-light-reveal';
+  brandFilter.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
+  document.querySelector('#title-erosion').parentNode.append(brandFilter);
+  const brandThresholds = [...brandFilter.querySelectorAll('feComponentTransfer feFuncA')].slice(0, 3);
+  let lastBrandFrame = -Infinity;
+  let titleRevealDone = false;
+  let lastTitleRevealTime = -Infinity;
+  function updateTitleReveal(progress, now = performance.now()) {
+    if (titleRevealDone) return;
+    const amount = titleReducedMotion.matches ? 1 : Math.min(1, Math.max(0, progress));
+    if (amount >= 1) {
+      heroTitle.style.setProperty('--title-growth', '1');
+      titleThreshold.setAttribute('intercept', '1');
+      titleLightFront.setAttribute('intercept', '1');
+      titleLightSettled.setAttribute('intercept', '1');
+      heroTitle.classList.remove('title-loading', 'title-revealing');
+      titleRevealDone = true;
+      return;
+    }
+    // SVG threshold changes need only 30 updates per second. Avoid
+    // repainting the filters before the title begins or between those steps.
+    if (amount <= 0 || now - lastTitleRevealTime < 1000 / 30 - .5) return;
+    lastTitleRevealTime = now;
+    // A coherent light front grows outward through each word. The noisy edge
+    // keeps its organic texture, while the letterforms gently grow to full size.
+    const growth = amount * amount * (3 - 2 * amount);
+    heroTitle.style.setProperty('--title-growth', '1');
+    const threshold = -14 + amount * 15;
+    const lightSpread = .9 * Math.sin(Math.PI * amount);
+    titleThreshold.setAttribute('intercept', threshold.toFixed(3));
+    titleLightFront.setAttribute('intercept', (threshold + lightSpread).toFixed(3));
+    titleLightSettled.setAttribute('intercept', (threshold - lightSpread).toFixed(3));
+    if (amount > 0) heroTitle.classList.add('title-revealing');
+  }
+  titleReducedMotion.addEventListener('change', () => {
+    if (titleReducedMotion.matches) updateTitleReveal(1);
+  });
+  // Never expose a source image while assets or the first canvas frame load.
+  const pageLoaded = document.readyState === 'complete' ? Promise.resolve()
+    : new Promise(resolve => window.addEventListener('load', resolve, { once: true }));
+  async function showFallbackPhoto() {
+    try {
+      await Promise.all([pageLoaded, portrait.decode()]);
+      if (!document.body.classList.contains('no-webgl')) return;
+      portrait.hidden = false;
+      document.body.classList.add('photo-loaded');
+    } catch (error) {
+      console.warn('Portfolio photograph could not decode.', error);
+    }
+  }
   // This interactive portfolio starts enabled; the visitor can pause it explicitly.
   let paused = false;
   loadingVignette.style.opacity = paused ? '0' : '1';
@@ -20,6 +98,7 @@
   let imageReady = false;
   let rendererReady = false;
   let reveal = 0;
+  let reelOpen = false;
   const pointer = { x: .5, y: .5, tx: 0, ty: 0, x3d: 0, y3d: 0 };
   const trails = new Float32Array(64 * 4);
   let trailIndex = 0;
@@ -34,7 +113,10 @@
   }
   function setPaused(value) {
     paused = value;
-    if (paused) loadingVignette.style.opacity = '0';
+    if (paused) {
+      loadingVignette.style.opacity = '0';
+      updateTitleReveal(1);
+    }
     pointer.tx = pointer.ty = 0;
     for (let i = 0; i < 64; i++) trails[i * 4 + 2] = -100;
     updateMotionButton();
@@ -80,13 +162,25 @@
     closePanel();
   }));
 
+  // Keep the portrait camera responsive behind the reel; CSS handles the depth zoom.
+  window.addEventListener('portfolio:reelchange', event => {
+    reelOpen = event.detail.open;
+    pointer.tx = pointer.ty = 0;
+    for (let i = 0; i < 64; i++) trails[i * 4 + 2] = -100;
+    previous = performance.now();
+    scheduleFrame();
+  });
+
   // Native WebGL keeps the effect self-contained: no framework or CDN runtime needed.
   const gl = canvas.getContext('webgl', { alpha: false, antialias: false, powerPreference: 'low-power' });
   if (!gl) {
+    updateTitleReveal(1);
     document.body.classList.add('no-webgl');
+    if (loadingBrand) loadingBrand.style.opacity = '0';
     loadingVignette.style.opacity = '0';
     motionButton.hidden = true;
     document.querySelector('.interaction-hint').hidden = true;
+    showFallbackPhoto();
     return;
   }
   const vertexSource = `
@@ -105,7 +199,7 @@
     #endif
     varying vec2 v_uv;
     uniform sampler2D u_image;
-    uniform sampler2D u_artwork;
+    uniform sampler2D u_objects;
     uniform vec2 u_resolution;
     uniform vec2 u_imageSize;
     uniform vec2 u_pointer;
@@ -125,57 +219,90 @@
                  mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0)), f.x), f.y);
     }
     vec4 samplePhoto(vec2 uv) {
-      // Source-image pixels, excluding the black frame itself. Outside these
-      // exact bounds the original photograph is used without any AI edits.
-      vec2 pixel = vec2(uv.x, 1.0 - uv.y) * vec2(1672.0, 941.0);
-      if (pixel.x >= 1118.0 && pixel.x < 1500.0 && pixel.y >= 71.0 && pixel.y < 479.0) {
-        return texture2D(u_artwork, uv);
-      }
+      // The full industrial photograph is shared by the scene and its particles.
       return texture2D(u_image, uv);
     }
     vec2 coverUV(vec2 uv) {
       float screenAspect = u_resolution.x / u_resolution.y;
       float imageAspect = u_imageSize.x / u_imageSize.y;
       vec2 fit = vec2(min(screenAspect / imageAspect, 1.0), min(imageAspect / screenAspect, 1.0));
-      return (uv - 0.5) * fit / 1.065 + .5;
+      float zoom = u_resolution.x <= 700.0 ? 1.015 : 1.035;
+      vec2 center = vec2(.5);
+      return (uv - 0.5) * fit / zoom + center;
     }
     vec2 roomUV(vec2 screenUV) {
-      vec2 uv = coverUV(screenUV);
-      vec2 centered = uv - .5;
-      // A small, uniform camera drift moves the whole photograph together.
-      // Broader but gentler perspective adds room depth without bending the face.
-      float face = length((uv - vec2(.45, .62)) / vec2(.105, .15));
-      float outsideFace = smoothstep(.9, 1.8, face);
-      vec2 edges = smoothstep(vec2(.035), vec2(.44), abs(centered));
-      float room = (.20 + .80 * max(edges.x, edges.y)) * outsideFace;
-      vec2 perspective = u_pointer * .008;
-      perspective += centered * dot(centered, u_pointer) * .014;
-      uv += u_pointer * .0025;
-      uv += room * (perspective + centered * u_pulse * .003);
-      return clamp(uv, .001, .999);
+      vec2 centered = coverUV(screenUV) - .5;
+      // A single projective camera transform keeps straight edges straight.
+      // Lateral travel leads the movement; a subtle vanishing-point shift
+      // adds perspective without locally stretching the face or furniture.
+      vec2 camera = u_pointer * (u_resolution.x <= 700.0 ? .25 : 1.0);
+      vec2 cameraOffset = camera * vec2(.027, .021);
+      float perspectiveDepth = 1.0 + dot(centered, camera) * .012;
+      return centered / perspectiveDepth + cameraOffset + .5;
+    }
+    float revealPhoto(vec2 screenUV) {
+      if (u_reveal >= .9999) return 1.0;
+      // The loading cover erodes into irregular islands using the same
+      // spatial scales and warped noise as the rollover trail.
+      vec2 p = screenUV * vec2(u_resolution.x / u_resolution.y, 1.0);
+      float broad = noise(p * 14.0 + vec2(6.3, 23.7));
+      vec2 warp = (vec2(
+        noise(p * 18.0 + vec2(3.1, 12.7)),
+        noise(p * 18.0 + vec2(31.4, 4.6))
+      ) - .5) * .035;
+      float coarse = noise(p * 42.0);
+      float patches = noise(p * 22.0 + warp * 32.0 + vec2(8.7, 19.2)) * .70 + coarse * .30;
+      float field = patches * .65 + broad * .35;
+      float progress = smoothstep(.76, 1.0, u_reveal);
+      return smoothstep(field - .065, field + .065, progress * 1.16 - .08);
     }
     void main() {
       vec2 uv = roomUV(v_uv);
       vec3 color = samplePhoto( uv).rgb;
+      // Low-amplitude monochrome radio static stays attached to the image,
+      // under the reveal and charcoal trails, rather than over the interface.
+      // Keep noise inputs bounded. Large sine-hash arguments lose precision
+      // over time and can wipe out the static along a diagonal threshold.
+      float radioFrame = mod(floor(u_time * 12.0), 256.0);
+      vec2 radioPixel = mod(floor(gl_FragCoord.xy), 256.0);
+      vec3 radioHash = fract(vec3(radioPixel.x, radioPixel.y, radioFrame) * vec3(.1031, .1030, .0973));
+      radioHash += dot(radioHash, radioHash.yxz + 19.19);
+      float radioNoise = fract((radioHash.x + radioHash.y) * radioHash.z) - .5;
+      float radioLines = sin(gl_FragCoord.y * 1.6 + radioFrame * .2) * .004;
+      float noiseStrength = u_resolution.x <= 700.0 ? .22 : (u_resolution.x <= 1100.0 ? .40 : .55);
+      color = clamp(color + vec3(radioNoise * .080 + radioLines) * noiseStrength, 0.0, 1.0);
       float burn = 0.0;
-      float heat = 0.0;
+      float burnFreshness = 0.0;
       vec2 aspect = vec2(u_resolution.x / u_resolution.y, 1.0);
-      // Stationary, layered noise gives the rim organic nicks without making
-      // the photograph itself ripple or the burn boundary flicker.
+      // Broad, asymmetric variations give the trail uneven lobes and gaps.
+      // Keep the noise stationary so the outline stays fluid without flicker.
       vec2 burnUV = v_uv * aspect;
+      float broad = noise(burnUV * 14.0 + vec2(6.3, 23.7));
+      vec2 outlineWarp = (vec2(
+        noise(burnUV * 18.0 + vec2(3.1, 12.7)),
+        noise(burnUV * 18.0 + vec2(31.4, 4.6))
+      ) - .5) * .035;
       float coarse = noise(burnUV * 42.0);
       float fine = noise(burnUV * 135.0 + vec2(17.2, 9.1));
-      float ragged = .72 + coarse * .48 + fine * .20;
+      float ragged = .45 + broad * .90 + coarse * .40 + fine * .12;
+      // Stable patches recede at different rates across and along the stroke.
+      float erosionNoise = noise(burnUV * 22.0 + outlineWarp * 32.0 + vec2(8.7, 19.2)) * .70 + coarse * .30;
       vec4 previousTrail = u_trails[63];
       for (int i = 0; i < 64; i++) {
         float age = max(0.0, u_time - u_trails[i].z);
         // Empty/expired strokes do not need the expensive burn calculation.
-        if (age >= 11.0) {
+        if (age >= 2.8) {
           previousTrail = u_trails[i];
           continue;
         }
-        float life = exp(-max(0.0, age - 1.2) * .28);
-        life *= 1.0 - smoothstep(8.0, 11.0, age);
+        // Modest contraction plus spatial erosion leaves uneven islands,
+        // rather than squeezing the entire stroke into a uniform centerline.
+        float erosionProgress = smoothstep(.22, 2.8, age);
+        // Only fresh rollover strokes get the fuller footprint. By .85s,
+        // the existing shrink and erosion behavior takes over unchanged.
+        float freshness = 1.0 - smoothstep(.12, .85, age);
+        float shrink = mix(1.0, .48, erosionProgress);
+        float life = 1.0 - smoothstep(1.9, 2.8, age);
         vec2 delta = (v_uv - u_trails[i].xy) * aspect;
         // Join consecutive pointer samples into a continuous smoky stroke.
         // Break the stroke across pauses and large jumps (for example, a menu).
@@ -187,45 +314,47 @@
           delta -= segment * along;
         }
         previousTrail = u_trails[i];
-        float radius = (.030 + u_trails[i].w * .043 + min(age, 5.0) * .0025) * .82;
-        float falloff = exp(-dot(delta, delta) * ragged / (radius * radius));
-        burn += falloff * life * u_trails[i].w;
-        heat += falloff * exp(-age * .48) * u_trails[i].w;
+        // Fresh strokes have broad, rounded lobes instead of small cutouts.
+        // Restore the full irregular shape as they age.
+        delta += outlineWarp * mix(1.0, .8, erosionProgress) * mix(1.0, .38, freshness);
+        float radius = max(.0005, (.034 + u_trails[i].w * .043) * .82 * shrink * (1.0 + .10 * freshness));
+        float strokeRagged = mix(ragged, .72 + broad * .50, freshness * .90);
+        float falloff = exp(-dot(delta, delta) * strokeRagged / (radius * radius));
+        // The edge erodes first, while noise opens gaps through the interior.
+        // Both the dark backdrop and its particles share this disappearing mask.
+        float erosionField = (1.0 - falloff) * .50 + erosionNoise * .65;
+        // Keep the established disappearing mask, but blend out its holes
+        // while the stroke is fresh so the initial shape remains connected.
+        float patchProgress = erosionProgress + .45 * pow(1.0 - erosionProgress, 2.0) - .10 * freshness;
+        float surviving = 1.0 - smoothstep(.90 - patchProgress, 1.08 - patchProgress, erosionField);
+        surviving = mix(surviving, 1.0, freshness * .90);
+        // Carry the winning stroke's age into the edge treatment as well.
+        float coverage = falloff * surviving * life * u_trails[i].w;
+        if (coverage > burn) {
+          burn = coverage;
+          burnFreshness = freshness;
+        }
       }
-      burn = min(burn, 1.65);
-      float scorch = burn * (.76 + fine * .40);
-      float charred = smoothstep(.13, .62, scorch);
-      // A narrow, irregular red-orange contour surrounds the charcoal interior.
-      float rim = exp(-pow((scorch - .25) / .045, 2.0));
-      float halo = exp(-pow((scorch - .25) / .13, 2.0));
-      float warmth = smoothstep(.015, .17, heat);
-      // Soften fine photographic detail only within the scorched region.
-      // Broad silhouettes remain visible through the denser charcoal layer.
-      vec3 obscured = color;
-      if (charred > .001) {
-        vec2 spread = vec2(6.0) / u_imageSize;
-        obscured = color * .12;
-        obscured += samplePhoto( uv + vec2(spread.x, 0.0)).rgb * .14;
-        obscured += samplePhoto( uv - vec2(spread.x, 0.0)).rgb * .14;
-        obscured += samplePhoto( uv + vec2(0.0, spread.y)).rgb * .14;
-        obscured += samplePhoto( uv - vec2(0.0, spread.y)).rgb * .14;
-        obscured += samplePhoto( uv + spread).rgb * .08;
-        obscured += samplePhoto( uv - spread).rgb * .08;
-        obscured += samplePhoto( uv + vec2(spread.x, -spread.y)).rgb * .08;
-        obscured += samplePhoto( uv + vec2(-spread.x, spread.y)).rgb * .08;
-      }
-      float photoGray = dot(obscured, vec3(.299, .587, .114));
-      float ashTexture = .28 + fine * .08 + coarse * .035;
-      vec3 charcoal = mix(obscured, vec3(photoGray), .98) * ashTexture + vec3(.014);
-      vec3 burned = mix(color, charcoal, charred * .985);
-      burned += vec3(.62, .045, .008) * halo * warmth * .32;
-      burned += vec3(1.0, .18, .025) * rim * warmth * .78;
+      burn = min(burn, 1.0);
+      // Concentrate the irregularity along the fading contour; keep the
+      // black interior solid so the gray particles remain clearly visible.
+      float edgeBand = (1.0 - smoothstep(.38, .68, burn)) * (1.0 - burnFreshness * .88);
+      float scorch = burn * (1.0 + edgeBand * ((broad - .5) * .90 + (coarse - .5) * .55 + (fine - .5) * .20));
+      // Fresh blobs retain a defined outline with a little softness and
+      // irregular texture. Older strokes keep their existing erosion.
+      float edgeSoftness = mix(.21, .025, burnFreshness);
+      float charred = smoothstep(.27 - edgeSoftness, .27 + edgeSoftness, scorch);
+      // Dark neutral charcoal hides nearly all photographic detail in the
+      // trail interior, leaving the moving gray particles as the main texture.
+      float photoGray = dot(color, vec3(.299, .587, .114));
+      vec3 charcoal = vec3(.004 + coarse * .003 + fine * .002 + photoGray * .012);
+      vec3 burned = mix(color, charcoal, charred);
       color = mix(color, burned, 1.0 - u_menu);
 
-      // Image-sampled halftone: each dot retains the portrait's tone and silhouette.
+      // Halftone belongs only to the menu. The loading scene is made entirely
+      // of the flying sprites, with no stationary-dot handoff.
       float spacing = u_resolution.x < 700.0 ? 5.0 : 6.0;
-      // Restore the stationary halftone grid. Independent particles fly into
-      // these exact locations before this settled version takes over.
+      // Keep the existing menu treatment independent of the particle intro.
       vec2 grid = v_uv * u_resolution / spacing;
       vec2 cell = floor(grid);
       vec2 cellUV = (cell + .5) * spacing / u_resolution;
@@ -234,65 +363,196 @@
       vec2 local = fract(grid) - .5;
       float dotRadius = .11 + pow(luminance, .7) * .37;
       float dotMask = 1.0 - smoothstep(dotRadius - .07, dotRadius, length(local));
-      float settled = mix(step(.60, u_reveal), 1.0, u_menu);
+      float objects = texture2D(u_objects, roomUV(cellUV)).r;
+      float settled = u_menu * objects;
       vec3 halftone = mix(vec3(.025), vec3(.15 + luminance * .57), dotMask * settled);
-      float field = noise(cell * .17) * .65 + hash(cell) * .35;
-      float progress = smoothstep(.60, 1.0, u_reveal) * (1.0 - u_menu);
-      float bleed = smoothstep(field - .16, field + .16, progress * 1.45 - .2);
-      vec3 result = mix(halftone, color, bleed);
-      // A warm edge briefly blooms as the image develops through the dots.
-      result += vec3(.18, .065, .012) * (1.0 - abs(bleed * 2.0 - 1.0)) * .5;
+      float bleed = revealPhoto(v_uv) * (1.0 - u_menu);
+      vec3 cover = mix(vec3(.008), halftone, u_menu);
+      vec3 result = mix(cover, color, bleed);
       gl_FragColor = vec4(result, 1.0);
     }
   `;
-  // Point sprites allow every dot to cross cell boundaries on its own path;
-  // no scaling, rotation, or movement is applied to the complete dot field.
+  // Moving particles are joined by a second population that lands on image detail.
+  // Its destination selects the object; its flight path stays visible outside it.
   const dotVertexSource = `
-    precision mediump float;
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+      precision highp float;
+    #else
+      precision mediump float;
+    #endif
     attribute vec4 a_dot;
+    attribute float a_detail;
     uniform vec2 u_resolution;
     uniform float u_reveal;
     uniform float u_spacing;
     uniform float u_dpr;
+    uniform float u_time;
     varying vec2 v_target;
+    varying vec2 v_anchor;
+    varying float v_arrival;
     varying float v_opacity;
+    varying float v_tone;
+    varying float v_distribution;
+    varying float v_detail;
     void main() {
-      float delay = a_dot.z * .36;
-      float duration = .13 + a_dot.w * .07;
+      float settledParticle = step(1.5, a_detail);
+      float detail = clamp(a_detail - settledParticle * 2.0, 0.0, 1.0);
+      // Independent random timing across the entire image: neighbors can
+      // arrive early or late, without any spatial groups or regional waves.
+      float arrivalSeed = fract(a_dot.z * 43.27 + a_dot.w * 11.63);
+      float durationSeed = fract(a_dot.w * 29.71 + a_dot.z * 7.19);
+      float cameraFlight = step(.45, fract(a_dot.z * 23.71 + a_dot.w * 9.13));
+      // Scattered paths lead; camera particles follow in widely staggered waves.
+      // All arrivals finish before the photograph begins uncovering at .76.
+      // Independent camera timing avoids a synchronized near-camera burst.
+      float cameraSeed = fract(sin(dot(a_dot.xy, vec2(127.1, 311.7)) + a_dot.w * 19.19) * 43758.5453);
+      float cameraDuration = .09 + durationSeed * .09;
+      float cameraDelay = .12 + cameraSeed * (.74 - .12 - cameraDuration);
+      float delay = mix(.04 + arrivalSeed * .40, cameraDelay, cameraFlight);
+      float duration = mix(.14 + durationSeed * .10, cameraDuration, cameraFlight);
       float travel = clamp((u_reveal - delay) / duration, 0.0, 1.0);
-      float remaining = pow(1.0 - travel, 3.0);
+      float remaining = pow(1.0 - travel, 2.2);
       float angle = a_dot.w * 6.2831853;
       vec2 direction = vec2(cos(angle), sin(angle));
-      float distancePx = 55.0 + a_dot.z * 170.0;
-      vec2 offset = direction * distancePx * remaining;
-      offset += vec2(-direction.y, direction.x) * sin(travel * 3.1415927) * remaining * 40.0;
-      vec2 position = a_dot.xy + offset / u_resolution;
+      float distancePx = max(u_resolution.x, u_resolution.y) * (.65 + a_dot.z * .85);
+      // Project particles from near the viewer onto their image-plane anchors.
+      // Shared perspective gives a depth flight instead of sideways scattering.
+      // Perspective follows depth rather than an oversized flat zoom.
+      float depthSeed = fract(a_dot.z * 13.37 + a_dot.w * 37.19);
+      float nearDepth = mix(.30, .55, depthSeed);
+      float depthTravel = 1.0 - pow(1.0 - travel, 1.5);
+      float depthScale = mix(1.0, 1.0 / mix(nearDepth, 1.0, depthTravel), cameraFlight);
+      vec2 cameraCenter = vec2(.5, .48) + direction * .045;
+      vec2 cameraOffset = (a_dot.xy - cameraCenter) * u_resolution * (depthScale - 1.0);
+      // Slight independent lateral travel breaks the uniform radial pattern.
+      cameraOffset += direction * distancePx * remaining * (.035 + depthSeed * .045);
+      cameraOffset += vec2(-direction.y, direction.x) * sin(travel * 3.1415927) * remaining * 12.0;
+      vec2 scatteredOffset = direction * distancePx * remaining;
+      scatteredOffset += vec2(-direction.y, direction.x) * sin(travel * 3.1415927) * remaining * 40.0;
+      vec2 offset = mix(scatteredOffset, cameraOffset, cameraFlight);
+      float flowing = smoothstep(.0, .65, travel);
+      float phase = a_dot.z * 31.4159 + a_dot.w * 12.5664;
+      float speed = .60 + a_dot.w * .90;
+      vec2 drift = vec2(
+        sin(u_time * speed + phase) * 22.0 + cos(u_time * .29 + phase) * 8.0,
+        cos(u_time * speed * .73 + phase) * 27.0 + sin(u_time * .41 + phase) * 8.0
+      );
+      // Keep detailed object contours close to their photographic positions;
+      // the figure retains the tightest motion while room objects drift gently.
+      drift *= mix(1.0, .22, detail) * (1.0 - settledParticle * smoothstep(.65, 1.0, travel));
+      vec2 position = a_dot.xy + (offset + drift * flowing) / u_resolution;
       gl_Position = vec4(position * 2.0 - 1.0, 0.0, 1.0);
-      gl_PointSize = u_spacing * u_dpr;
-      v_target = a_dot.xy;
-      v_opacity = smoothstep(.0, .12, travel);
+      gl_PointSize = u_spacing * u_dpr * (.58 + a_dot.w * .32) * mix(1.0, .80, detail) * min(sqrt(depthScale), 1.8);
+      v_target = position;
+      v_anchor = a_dot.xy;
+      v_detail = detail;
+      v_arrival = smoothstep(.75, 1.0, travel);
+      float shimmer = .72 + .22 * (.5 + .5 * sin(u_time * 1.4 + phase));
+      shimmer = mix(shimmer, .96, settledParticle);
+      float sparse = mix(1.0 - smoothstep(.65, .85, a_dot.z), 1.0, settledParticle);
+      v_tone = .76 + a_dot.w * .18;
+      v_distribution = fract(a_dot.z * 17.17 + a_dot.w * 41.31) * mix(1.0, .65, settledParticle);
+      v_opacity = smoothstep(.0, .12, travel) * shimmer * sparse
+        * mix(1.0, .50 + .50 * smoothstep(.0, .60, travel), cameraFlight);
     }
   `;
-  // Use the same texture coordinates as the settled dots to avoid a jump.
+  // Sample destinations separately so incoming flights are never clipped away.
   const roomShader = fragmentSource.slice(fragmentSource.indexOf('    vec4 samplePhoto'), fragmentSource.indexOf('    void main()'));
+  // Share the burn shader's exact noise, joined strokes, radius, and decay.
+  // Particles appear in the charcoal interior and remain with the fading trail.
+  const trailNoiseShader = fragmentSource.slice(fragmentSource.indexOf('    float hash'), fragmentSource.indexOf('    vec4 samplePhoto'));
+  const trailMaskShader = fragmentSource.slice(fragmentSource.indexOf('      float burn = 0.0;'), fragmentSource.indexOf('      // Dark neutral charcoal'))
+    .replaceAll('v_uv', 'screenUV');
   const dotFragmentSource = `
-    precision mediump float;
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+      precision highp float;
+    #else
+      precision mediump float;
+    #endif
     uniform sampler2D u_image;
-    uniform sampler2D u_artwork;
+    uniform sampler2D u_objects;
     uniform vec2 u_resolution;
     uniform vec2 u_imageSize;
     uniform vec2 u_pointer;
     uniform float u_pulse;
     uniform float u_menu;
+    uniform float u_dpr;
+    uniform float u_reveal;
+    uniform float u_time;
+    uniform vec4 u_trails[64];
     varying vec2 v_target;
+    varying vec2 v_anchor;
+    varying float v_arrival;
     varying float v_opacity;
+    varying float v_tone;
+    varying float v_distribution;
+    varying float v_detail;
+    ${trailNoiseShader}
     ${roomShader}
+    float trailVisibility(vec2 screenUV) {
+      ${trailMaskShader}
+      return charred;
+    }
     void main() {
-      vec3 photo = samplePhoto( roomUV(v_target)).rgb;
+      float radius = length(gl_PointCoord - .5);
+      float disc = 1.0 - smoothstep(.16, .43, radius);
+      float glow = (1.0 - smoothstep(.12, .50, radius)) * .18;
+      // Choose particles by their destination, not by where they are in flight.
+      // They can cross the dark loading screen before gathering inside objects.
+      vec2 anchorUV = roomUV(v_anchor);
+      vec4 objectMask = texture2D(u_objects, anchorUV);
+      float destination = objectMask.r;
+      float personAccent = objectMask.g;
+      // A modest increase everywhere, with extra particles in the actual
+      // fluorescent fixtures and highlights sampled from the industrial photograph.
+      vec3 photo = samplePhoto(anchorUV).rgb;
       float luminance = dot(photo, vec3(.299, .587, .114));
-      float radius = .11 + pow(luminance, .7) * .37;
-      float disc = 1.0 - smoothstep(radius - .07, radius, length(gl_PointCoord - .5));
-      gl_FragColor = vec4(vec3(.15 + luminance * .57), disc * v_opacity * (1.0 - u_menu));
+      float illuminated = smoothstep(.20, .70, luminance);
+      float loadingDensity = (1.0 - smoothstep(.69, .96, u_reveal)) * .34;
+      // Add room-wide coverage without further filling the two people.
+      float roomDensity = (1.0 - personAccent) * .20;
+      destination = min(.98, destination + .085 + illuminated * .12 + objectMask.b * .07 + personAccent * .10 + roomDensity + loadingDensity);
+      // Thin the actual population, not just its brightness, so the subject
+      // silhouettes remain loose rather than reading as densely filled shapes.
+      float population = smoothstep(v_distribution - .06, v_distribution + .06, destination);
+      if (disc + glow < .001 || population < .001 || v_opacity < .001) discard;
+      vec2 screenUV = gl_FragCoord.xy / (u_resolution * u_dpr);
+      vec4 currentMask = texture2D(u_objects, roomUV(screenUV));
+      float objects = currentMask.r;
+      float confinement = mix(1.0, .45 + .55 * objects, v_arrival);
+      // Blue holds object detail and the figure silhouette. Let particles
+      // fly freely before settling into the photographed shapes.
+      confinement *= mix(1.0, smoothstep(.08, .42, currentMask.b), v_detail * v_arrival);
+      float distribution = population * mix(.50, .92, destination);
+      // After loading, reveal particles through the burned background itself,
+      // including older strokes after the cursor has moved away.
+      float trail = 0.0;
+      if (u_reveal > .76) trail = trailVisibility(screenUV);
+      // Particles recede with the local loading cover, rather than fading
+      // across the whole image before the erosion has reached them.
+      float visibility = mix(1.0, trail, revealPhoto(screenUV));
+      // Sample the industrial palette: steel and clothing stay cool, while
+      // the pale shirt and strongest highlights remain soft ivory.
+      float highlight = smoothstep(.45, .85, luminance);
+      float tone = mix(.72, 1.0, smoothstep(.06, .82, luminance));
+      tone = min(1.0, tone * mix(.92, 1.0, v_tone) + personAccent * .04);
+      vec3 photoTint = photo / max(max(photo.r, photo.g), max(photo.b, .08));
+      vec3 coolTint = mix(vec3(.70, .84, 1.0), photoTint, .65);
+      // Mix neutral-white particles through the room as well as its fixtures.
+      float whiteParticle = smoothstep(.80, .92, v_tone);
+      // Keep the people photo-colored so their clothing and faces stay distinct;
+      // the extra neutral-white particles belong mainly to the room behind them.
+      vec3 subjectTint = mix(coolTint, photoTint, .65);
+      vec3 roomTint = mix(coolTint, vec3(.97, .99, 1.0), whiteParticle * .25);
+      vec3 particleTint = mix(roomTint, subjectTint, personAccent);
+      // A restrained neutral palette keeps image detail without colored speckles.
+      float particleGray = dot(particleTint, vec3(.299, .587, .114));
+      particleTint = mix(vec3(particleGray), particleTint, .15);
+      particleTint = mix(vec3(.70, .73, .75), particleTint, .35);
+      vec3 light = mix(particleTint * tone, vec3(.80, .82, .84), highlight * .35);
+      float lightOpacity = mix(.95, 1.35, highlight);
+      gl_FragColor = vec4(light, min(1.0, disc + glow) * v_opacity
+        * distribution * confinement * visibility * lightOpacity * (1.0 - u_menu));
     }
   `;
   function compile(type, source) {
@@ -312,10 +572,98 @@
   let dotProgram;
   let dotBuffer;
   let dotPosition;
+  let dotDetail;
+  let objectMaskPixels;
   let dotCount = 0;
   const dotUniforms = {};
   const uniforms = {};
+  function createObjectMask() {
+    // Traced in the 1672 x 941 source photograph so cover cropping and camera
+    // drift use exactly the same coordinates as the person and furniture.
+    const mask = document.createElement('canvas');
+    mask.width = 1672;
+    mask.height = 941;
+    const ctx = mask.getContext('2d');
+    ctx.fillStyle = 'rgb(46, 0, 0)';
+    ctx.fillRect(0, 0, mask.width, mask.height);
+    function shape(path, strength = .48, detail = .65) {
+      ctx.fillStyle = `rgb(${Math.round(strength * 255)}, 0, ${Math.round(detail * 255)})`;
+      ctx.fill(new Path2D(path));
+    }
+    // Industrial photograph (1672 x 941): fluorescent fixtures, steel walls,
+    // floor, and two standing figures. Keep the dark central room sparse.
+    shape('M0 570 L654 510 L1020 510 L1672 570 V941 H0 Z', .42, .36);
+    shape('M0 178 L496 329 V511 L0 598 Z', .48, .58);
+    shape('M1180 322 L1672 170 V598 L1174 513 Z', .48, .58);
+    shape('M508 183 L1217 130 L1207 146 L521 196 Z', .95, .98);
+    shape('M590 266 L1072 249 L1065 258 L596 273 Z', .90, .95);
+    // Give the room recognizable perspective lines before the photo resolves.
+    ctx.strokeStyle = 'rgb(156, 0, 220)';
+    ctx.lineWidth = 7;
+    ctx.lineJoin = 'round';
+    for (const path of [
+      'M0 0 L501 330 M1672 0 L1176 326',
+      'M80 211 L491 343 M83 242 L491 365',
+      'M80 478 L494 464 M83 511 L494 483',
+      'M1591 214 L1180 343 M1591 246 L1180 367',
+      'M1592 476 L1178 463 M1590 510 L1178 484',
+      'M89 178 L89 587 M359 293 L359 547',
+      'M1585 176 L1585 589 M1310 293 L1310 546',
+      'M0 597 L653 511 M1672 598 L1020 511',
+      'M180 941 L672 529 M1492 941 L1005 529',
+      'M468 941 L729 544 M1204 941 L943 544'
+    ]) ctx.stroke(new Path2D(path));
+    const photo = document.createElement('canvas');
+    photo.width = mask.width;
+    photo.height = mask.height;
+    const photoCtx = photo.getContext('2d');
+    photoCtx.drawImage(portrait, 0, 0, photo.width, photo.height);
+    const pixels = photoCtx.getImageData(0, 0, photo.width, photo.height).data;
+    // Green selects both people; blue adds fine particles inside their outlines.
+    const people = [
+      'M718 278 Q740 263 758 277 Q777 287 773 315 L768 336 L789 356 L800 401 L799 472 L792 509 L802 536 L789 548 L785 609 L779 676 L783 727 L804 744 Q811 759 794 764 L752 759 L736 749 L729 714 L718 671 L703 735 L695 759 L711 779 Q718 795 699 801 L677 795 L661 780 L658 760 L668 698 L666 621 L675 548 L674 515 Q652 479 658 431 L665 383 L685 356 L720 339 L719 325 Q707 307 714 290 Z',
+      'M881 282 Q903 266 922 282 L932 303 L931 327 L947 342 L978 353 Q1001 371 1007 402 L1025 458 L1025 502 L1011 541 L1001 556 L996 619 L1001 690 L1005 748 L1000 765 L1006 786 Q1003 804 984 805 L971 797 L967 777 L962 750 L942 698 L928 645 L927 710 L929 737 L945 749 Q949 764 930 771 L902 769 Q883 765 889 752 L904 731 L892 667 L879 603 L874 558 L854 553 L852 503 L840 488 L835 462 L845 416 L849 379 L871 352 L882 339 L875 319 L871 301 Z'
+    ];
+    for (const path of people) {
+      const outline = new Path2D(path);
+      ctx.fillStyle = 'rgb(179, 255, 255)';
+      ctx.fill(outline);
+      ctx.strokeStyle = 'rgb(210, 255, 255)';
+      ctx.lineWidth = 5;
+      ctx.lineJoin = 'round';
+      ctx.stroke(outline);
+    }
+    // Refine object contours with the actual photograph, including bright
+    // fluorescent highlights that fall outside the traced objects.
+    const maskImage = ctx.getImageData(0, 0, mask.width, mask.height);
+    const maskPixels = maskImage.data;
+    const luminance = new Float32Array(mask.width * mask.height);
+    for (let i = 0; i < luminance.length; i++) {
+      const pixel = i * 4;
+      luminance[i] = (pixels[pixel] * .299 + pixels[pixel + 1] * .587 + pixels[pixel + 2] * .114) / 255;
+    }
+    for (let y = 3; y < mask.height - 3; y++) {
+      for (let x = 3; x < mask.width - 3; x++) {
+        const pixel = y * mask.width + x;
+        const i = pixel * 4;
+        if (maskPixels[i + 1] > 0) continue; // Preserve the figure's detail.
+        const edge = Math.min(1, Math.max(
+          Math.abs(luminance[pixel + 3] - luminance[pixel - 3]),
+          Math.abs(luminance[pixel + 3 * mask.width] - luminance[pixel - 3 * mask.width])
+        ) * 5);
+        const highlight = Math.max(0, Math.min(1, (luminance[pixel] - .55) / .30));
+        const objectEdge = maskPixels[i + 2] > 0 ? edge : 0;
+        maskPixels[i] = Math.min(245, maskPixels[i] + objectEdge * 58 + highlight * 24);
+        maskPixels[i + 2] = Math.max(maskPixels[i + 2], objectEdge * 250, highlight * 180);
+      }
+    }
+    ctx.putImageData(maskImage, 0, 0);
+    objectMaskPixels = maskPixels;
+    return mask;
+  }
   function initRenderer() {
+    portrait.hidden = true;
+    document.body.classList.remove('photo-loaded');
     const vertex = compile(gl.VERTEX_SHADER, vertexSource);
     const fragment = compile(gl.FRAGMENT_SHADER, fragmentSource);
     program = gl.createProgram();
@@ -332,7 +680,7 @@
     scenePosition = gl.getAttribLocation(program, 'a_position');
     gl.enableVertexAttribArray(scenePosition);
     gl.vertexAttribPointer(scenePosition, 2, gl.FLOAT, false, 0, 0);
-    for (const name of ['image','artwork','resolution','imageSize','pointer','time','menu','reveal','pulse']) {
+    for (const name of ['image','objects','resolution','imageSize','pointer','time','menu','reveal','pulse']) {
       uniforms[name] = gl.getUniformLocation(program, `u_${name}`);
     }
     uniforms.trails = gl.getUniformLocation(program, 'u_trails[0]');
@@ -346,15 +694,15 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, portrait);
     gl.uniform1i(uniforms.image, 0);
-    const artworkTexture = gl.createTexture();
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, artworkTexture);
+    const objectTexture = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, objectTexture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, framedArtwork);
-    gl.uniform1i(uniforms.artwork, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, createObjectMask());
+    gl.uniform1i(uniforms.objects, 2);
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform2f(uniforms.imageSize, portrait.naturalWidth, portrait.naturalHeight);
     const dotVertex = compile(gl.VERTEX_SHADER, dotVertexSource);
@@ -367,35 +715,41 @@
     gl.deleteShader(dotFragment);
     if (!gl.getProgramParameter(dotProgram, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(dotProgram));
     dotPosition = gl.getAttribLocation(dotProgram, 'a_dot');
+    dotDetail = gl.getAttribLocation(dotProgram, 'a_detail');
     dotBuffer = gl.createBuffer();
-    for (const name of ['image','artwork','resolution','imageSize','pointer','pulse','menu','reveal','spacing','dpr']) {
+    for (const name of ['image','objects','resolution','imageSize','pointer','pulse','menu','reveal','spacing','dpr','time']) {
       dotUniforms[name] = gl.getUniformLocation(dotProgram, `u_${name}`);
     }
+    dotUniforms.trails = gl.getUniformLocation(dotProgram, 'u_trails[0]');
     rendererReady = true;
     resize();
     start = previous = performance.now();
+    elapsed = 0;
     reveal = paused ? 1 : 0;
     document.body.classList.add('webgl-ready');
     document.body.classList.remove('no-webgl');
     scheduleFrame();
   }
   function fallback(error) {
+    updateTitleReveal(1);
     console.warn('Portfolio image effect unavailable; displaying the photograph.', error);
     rendererReady = false;
+    showFallbackPhoto();
     document.body.classList.remove('webgl-ready');
     document.body.classList.add('no-webgl');
     loadingVignette.style.opacity = '0';
     motionButton.hidden = true;
     document.querySelector('.interaction-hint').hidden = true;
   }
-  function loadImage() {
-    if (imageReady || !portrait.complete || !framedArtwork.complete || !portrait.naturalWidth || !framedArtwork.naturalWidth) return;
+  async function loadImage() {
+    if (imageReady || !portrait.complete || !portrait.naturalWidth) return;
     imageReady = true;
-    try { initRenderer(); } catch (error) { fallback(error); }
+    try {
+      await Promise.all([pageLoaded, portrait.decode()]);
+      initRenderer();
+    } catch (error) { fallback(error); }
   }
   portrait.addEventListener('load', loadImage);
-  framedArtwork.addEventListener('load', loadImage);
-  framedArtwork.addEventListener('error', () => fallback('Framed artwork could not load.'));
   portrait.addEventListener('error', () => fallback('Image could not load.'));
   if (portrait.complete) loadImage();
 
@@ -407,25 +761,49 @@
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.useProgram(program);
     gl.uniform2f(uniforms.resolution, innerWidth, innerHeight);
-    const spacing = innerWidth < 700 ? 5 : 6;
+    const spacing = innerWidth < 700 ? 4.3 : 5.0;
     const columns = Math.ceil(innerWidth / spacing);
     const rows = Math.ceil(innerHeight / spacing);
-    const points = new Float32Array(columns * rows * 4);
-    let index = 0;
+    const points = [];
+    const screenAspect = innerWidth / innerHeight;
+    const imageAspect = portrait.naturalWidth / portrait.naturalHeight;
+    const portraitZoom = innerWidth <= 700 ? 1.015 : 1.035;
+    const fitX = Math.min(screenAspect / imageAspect, 1) / portraitZoom;
+    const fitY = Math.min(imageAspect / screenAspect, 1) / portraitZoom;
+    const portraitCenterX = .5;
+    function definitionAt(x, y) {
+      // Match coverUV and the source mask's top-down pixel coordinates.
+      const px = Math.floor(((x - .5) * fitX + portraitCenterX) * 1672);
+      const py = Math.floor((.5 - (y - .5) * fitY) * 941);
+      if (px < 0 || px >= 1672 || py < 0 || py >= 941) return 0;
+      return objectMaskPixels[(py * 1672 + px) * 4 + 2] / 255;
+    }
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < columns; x++) {
-        points[index++] = (x + .5) * spacing / innerWidth;
-        points[index++] = (y + .5) * spacing / innerHeight;
-        points[index++] = Math.random();
-        points[index++] = Math.random();
+        const px = (x + .15 + Math.random() * .7) * spacing / innerWidth;
+        const py = (y + .15 + Math.random() * .7) * spacing / innerHeight;
+        points.push(px, py, Math.random(), Math.random(), definitionAt(px, py));
+        // Interleave smaller, independently timed particles across object
+        // contours, highlights, and the figure to resolve their shapes.
+        const detailX = (x + .7 + Math.random() * .5) * spacing / innerWidth;
+        const detailY = (y + .7 + Math.random() * .5) * spacing / innerHeight;
+        const definition = definitionAt(detailX, detailY);
+        // Extra anchors fly in, then stop exactly on the photographed room.
+        // The +2 flag distinguishes these from the existing drifting particles.
+        if (Math.random() < .35 + definition * .65) {
+          points.push(detailX, detailY, Math.random(), Math.random(), definition + 2);
+        }
+        if (definition > 0 && Math.random() < definition) {
+          points.push(detailX, detailY, Math.random(), Math.random(), definition);
+        }
       }
     }
-    dotCount = columns * rows;
+    dotCount = points.length / 5;
     gl.bindBuffer(gl.ARRAY_BUFFER, dotBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(points), gl.STATIC_DRAW);
     gl.useProgram(dotProgram);
     gl.uniform1i(dotUniforms.image, 0);
-    gl.uniform1i(dotUniforms.artwork, 1);
+    gl.uniform1i(dotUniforms.objects, 2);
     gl.uniform2f(dotUniforms.resolution, innerWidth, innerHeight);
     gl.uniform2f(dotUniforms.imageSize, portrait.naturalWidth, portrait.naturalHeight);
     gl.uniform1f(dotUniforms.spacing, spacing);
@@ -435,7 +813,7 @@
   }
   window.addEventListener('resize', resize);
   function addTrail(x, y, strength) {
-    if (paused || activePanel) return;
+    if (paused || activePanel || (reelOpen && innerWidth <= 700) || reveal < 1) return;
     const offset = (trailIndex++ % 64) * 4;
     trails[offset] = x;
     trails[offset + 1] = 1 - y;
@@ -446,26 +824,21 @@
   window.addEventListener('pointermove', event => {
     pointer.x = event.clientX / innerWidth;
     pointer.y = event.clientY / innerHeight;
-    if (paused) return;
+    if (paused || titleReducedMotion.matches) return;
     pointer.tx = (pointer.x - .5) * 2;
     pointer.ty = (.5 - pointer.y) * 2;
     if (event.target.closest('a,button,dialog')) return;
-    if (performance.now() - lastTrail > 80) {
+    if (performance.now() - lastTrail > 16) {
       addTrail(pointer.x, pointer.y, .85);
       lastTrail = performance.now();
     }
     scheduleFrame();
   }, { passive: true });
-  document.documentElement.addEventListener('pointerleave', () => { pointer.tx = pointer.ty = 0; });
-  window.addEventListener('wheel', event => {
-    if (event.ctrlKey || event.target.closest('a,button,dialog')) return;
-    event.preventDefault();
-    pointer.x = event.clientX / innerWidth;
-    pointer.y = event.clientY / innerHeight;
-    addTrail(pointer.x, pointer.y, Math.min(1.4, .7 + Math.abs(event.deltaY) / 400));
-    if (!paused) pulse = Math.min(1.4, pulse + .4);
-    scheduleFrame();
-  }, { passive: false });
+  function leaveScene() {
+    pointer.tx = pointer.ty = 0;
+  }
+  document.documentElement.addEventListener('pointerleave', leaveScene);
+  window.addEventListener('blur', leaveScene);
   window.addEventListener('pointerdown', event => {
     if (!event.target.closest('a,button,dialog')) addTrail(event.clientX / innerWidth, event.clientY / innerHeight, 1.2);
   }, { passive: true });
@@ -483,7 +856,10 @@
     } catch (error) { fallback(error); }
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { cancelAnimationFrame(frameId); frameId = 0; }
+    if (document.hidden) {
+      cancelAnimationFrame(frameId);
+      frameId = 0;
+    }
     else { previous = performance.now(); scheduleFrame(); }
   });
   function scheduleFrame() {
@@ -492,17 +868,39 @@
   function render(now) {
     frameId = 0;
     if (!rendererReady) return;
-    const dt = Math.min((now - previous) / 1000, .05);
+    const frameSeconds = Math.max(0, (now - previous) / 1000);
+    const dt = Math.min(frameSeconds, .05);
     previous = now;
-    elapsed = (now - start) / 1000;
-    const smooth = 1 - Math.exp(-dt * 5);
+    // Keep loading and trail lifetimes in real time even when frames drop;
+    // only motion interpolation needs a capped time step.
+    if (!paused) elapsed += frameSeconds;
+    const smooth = 1 - Math.exp(-dt * 16);
     pointer.x3d += (pointer.tx - pointer.x3d) * smooth;
     pointer.y3d += (pointer.ty - pointer.y3d) * smooth;
     menuMix = paused ? menuTarget : menuMix + (menuTarget - menuMix) * (1 - Math.exp(-dt * 3.8));
     if (Math.abs(menuMix - menuTarget) < .001) menuMix = menuTarget;
-    reveal = paused ? 1 : Math.min(1, Math.max(0, (elapsed - .12) / 3.8));
-    // Keep the vignette over all page content until the image starts resolving.
-    const opening = Math.min(1, Math.max(0, (reveal - .62) / .38));
+    reveal = paused ? 1 : Math.min(1, Math.max(0, (elapsed - .12) / 4.6));
+    // Finish the title during the particle intro, before the photo opens at .76.
+    if (loadingBrand) {
+      const brandIn = Math.min(1, Math.max(0, (elapsed - .05) / .85));
+      const brandOut = Math.min(1, Math.max(0, (elapsed - 1.05) / .55));
+      const brandLight = brandOut > 0 ? 1 - brandOut : brandIn;
+      if (now - lastBrandFrame >= 33 && elapsed < 1.65) {
+        lastBrandFrame = now;
+        const threshold = -14 + brandLight * 15;
+        const spread = .9 * Math.sin(Math.PI * brandLight);
+        brandThresholds.forEach((node, index) => node.setAttribute('intercept',
+          String(threshold + (index === 1 ? spread : index === 2 ? -spread : 0))));
+        loadingBrand.classList.toggle('brand-formed', brandIn >= 1 && brandOut === 0);
+      }
+
+      loadingBrand.style.opacity = paused || brandOut >= 1 ? '0' : '1';
+    }
+    updateTitleReveal(paused ? 1 : (elapsed - 1.45) / 1.8, now);
+    if (reveal === 1 && !document.body.classList.contains('intro-complete')) document.body.classList.add('intro-complete');
+    // Staggered flights finish by .74. Hold the moving particles until .76,
+    // then uncover the photo and fade the loading vignette together.
+    const opening = Math.min(1, Math.max(0, (reveal - .76) / .24));
     const vignetteOpacity = paused || activePanel ? 0 : 1 - opening * opening * (3 - 2 * opening);
     const opacity = vignetteOpacity.toFixed(3);
     if (loadingVignette.style.opacity !== opacity) loadingVignette.style.opacity = opacity;
@@ -518,12 +916,18 @@
     gl.uniform1f(uniforms.pulse, paused ? 0 : pulse);
     gl.uniform4fv(uniforms.trails, trails);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
-    if (reveal < .60 && menuMix < 1) {
+    const newestTrail = ((trailIndex + 63) % 64) * 4;
+    const hasTrail = elapsed - trails[newestTrail + 2] < 2.8;
+    if (menuMix < 1 && (reveal < 1 || hasTrail)) {
       gl.useProgram(dotProgram);
       gl.bindBuffer(gl.ARRAY_BUFFER, dotBuffer);
       gl.enableVertexAttribArray(dotPosition);
-      gl.vertexAttribPointer(dotPosition, 4, gl.FLOAT, false, 0, 0);
+      gl.vertexAttribPointer(dotPosition, 4, gl.FLOAT, false, 20, 0);
+      gl.enableVertexAttribArray(dotDetail);
+      gl.vertexAttribPointer(dotDetail, 1, gl.FLOAT, false, 20, 16);
       gl.uniform1f(dotUniforms.reveal, reveal);
+      gl.uniform1f(dotUniforms.time, elapsed);
+      gl.uniform4fv(dotUniforms.trails, trails);
       gl.uniform1f(dotUniforms.menu, menuMix);
       gl.uniform1f(dotUniforms.pulse, paused ? 0 : pulse);
       gl.uniform2f(dotUniforms.pointer, paused ? 0 : pointer.x3d, paused ? 0 : pointer.y3d);
@@ -532,8 +936,13 @@
       gl.drawArrays(gl.POINTS, 0, dotCount);
       gl.disable(gl.BLEND);
       gl.disableVertexAttribArray(dotPosition);
+      gl.disableVertexAttribArray(dotDetail);
     }
     // Stop drawing once paused; dialog changes and resize explicitly request a frame.
-    if (!paused) scheduleFrame();
+    // Let the mobile reel use the GPU once the background camera has settled.
+    const restingBehindMobileReel = reelOpen && innerWidth <= 700 && reveal === 1 &&
+      Math.abs(menuMix - menuTarget) < .001 &&
+      Math.abs(pointer.tx - pointer.x3d) + Math.abs(pointer.ty - pointer.y3d) < .001;
+    if (!paused && !restingBehindMobileReel) scheduleFrame();
   }
 })();

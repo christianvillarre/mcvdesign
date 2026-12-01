@@ -4,7 +4,7 @@
 @media(min-aspect-ratio:2/1){h1{font-size:21vh;top:30%}.intro{top:21%}.hero-caption{bottom:14%}.big-links{gap:10px}.big-links>a,.big-links>button{font-size:8vh}}
 @media(max-width:700px){:root{--edge:24px}.header{top:20px;gap:20px}.wordmark{font-size:42px}.header-note{display:none}.header nav{gap:22px;font-size:13px}.header nav>a:first-child{display:none}.menu-toggle{margin-left:0;gap:10px}.intro{top:20%;gap:8px}.discipline{font-size:13px}h1{top:auto;bottom:25%;font-size:clamp(78px,18vw,125px);text-shadow:0 0 2px #fff,0 0 15px #ffdf9c,0 0 40px #f9b76188}.hero-caption{bottom:16%;font-size:13px}.side-note{display:none}.footer{bottom:18px;font-size:11px;align-items:flex-end}.footer>span:first-child{max-width:140px;line-height:1.8}.footer .separator{margin:0 4px}.interaction-hint{top:-34px;left:0;transform:none;font-size:11px}.motion-toggle{font-size:11px}.shade{background:none}.panel{background:linear-gradient(90deg,#080808e8,#08080877)}.panel-top{top:24px}.panel-bottom{bottom:25px}.big-links{gap:24px}.big-links>a,.big-links>button{font-size:47px}.about-content{right:28px}.about-content h2{font-size:58px}.about-content p{font-size:15px}.about-content>.eyebrow{font-size:10px}}
 @media(max-height:560px){.intro{top:22%;gap:4px}.eyebrow{font-size:10px}.discipline{font-size:12px}h1{font-size:24vh;top:34%}.hero-caption{display:none}.header{top:14px}.footer{bottom:10px}.panel-top{top:15px}.panel-bottom{bottom:16px}.menu-content h2{margin-bottom:12px}.big-links{gap:10px}.big-links>a,.big-links>button{font-size:8vh}.big-links span{font-size:10px}.about-content h2{font-size:42px;margin:12px 0}.about-content p{font-size:14px;line-height:1.5;max-width:540px}.text-link{margin-top:12px}.email-link{margin-top:12px}}
-@media(prefers-reduced-motion:reduce){body:not(.motion-enabled) *,body:not(.motion-enabled) *:before,body:not(.motion-enabled) *:after{transition:none!important;animation:none!important}body:not(.motion-enabled) .interaction-hint{display:none}}
+
 
 
 body.motion-enabled .interaction-hint{display:block}
@@ -37,7 +37,7 @@ body.motion-enabled .interaction-hint{display:block}
 /* Filter just the word groups, not the empty space between them, and
    replace the steady glow during entry instead of nesting both filters. */
 .hero-title.title-revealing span{filter:url(#title-erosion)}
-@media(prefers-reduced-motion:reduce){.hero-title.title-loading{visibility:visible;filter:none}.hero-title.title-revealing span{filter:url(#luminous-lettering)}}
+
 
 /* Scroll reel: a calm center with increasingly stretched, turned outer cards. */
 .scene{transition:filter 1.1s ease,transform 1.35s cubic-bezier(.22,.68,.2,1);transform-origin:center;transform:perspective(1200px) translate3d(0,0,0)}
@@ -70,7 +70,7 @@ body.panel-open .reel{visibility:hidden;pointer-events:none}
 .reel-instruction{position:absolute;bottom:68px;left:50%;transform:translateX(-50%);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#b9afa1;margin:0;white-space:nowrap}
 @media(max-width:700px){.reel-heading{bottom:calc(50% + var(--reel-size)/2 + 22px)}.reel-close{font-size:10px}.reel-close span{margin-left:5px}.reel-bottom{top:calc(50% + var(--reel-size)/2 + 22px);gap:10px}.reel-navigation{gap:12px}.reel-status{font-size:11px;max-width:42%}.reel-instruction{bottom:78px}.reel-card-index{left:17px;bottom:16px}}
 @media(max-height:560px){.reel-heading{bottom:calc(50% + var(--reel-size)/2 + 12px)}.reel-heading .eyebrow{display:none}.reel-heading h2{font-size:24px}.reel-bottom{top:calc(50% + var(--reel-size)/2 + 12px)}.reel-instruction{display:none}}
-@media(prefers-reduced-motion:reduce){.scene,.reel,.reel-track,.reel-video{transition:none!important}}
+
 
 @media(max-width:700px){.reel-heading{bottom:calc(50% + var(--reel-size)*1.05 + 22px)}.reel-bottom{top:calc(50% + var(--reel-size)*1.05 + 22px)}.reel-card-index{font-size:34px;left:12px;bottom:12px}.reel-instruction{font-size:8px;letter-spacing:.06em}}
 @media(max-height:560px){.reel-heading{bottom:calc(50% + var(--reel-size)*.5 + 14px);left:calc(50% - var(--reel-size)/2);right:calc(50% - var(--reel-size)/2)}.reel-heading>div{display:none}.reel-bottom{top:calc(50% + var(--reel-size)*.5 + 14px)}.reel-status{max-width:35%}}
@@ -114,7 +114,7 @@ body.panel-open .reel{visibility:hidden;pointer-events:none}
 .reel-corners span:nth-child(3){left:0;top:100%;--dx:-7px;--dy:7px}
 .reel-corners span:nth-child(4){left:100%;top:100%;--dx:7px;--dy:7px}
 .reel-corners.is-moving span{translate:var(--dx) var(--dy)}
-@media(prefers-reduced-motion:reduce){.reel-corners span{transition:none}}
+
 
 /* Minimal portfolio navigation and alternate project view. */
 .header-note,.hero .intro,.hero-caption,.side-note,.footer>span:first-child,.motion-toggle{display:none!important}
@@ -152,7 +152,7 @@ body.reel-open .footer{display:none}
 .scroll-arrows i:nth-child(2){animation-delay:.2s}
 .scroll-arrows i:nth-child(3){animation-delay:.4s}
 @keyframes scroll-arrow-light{0%,55%,100%{opacity:.2;filter:none}20%,30%{opacity:1;filter:drop-shadow(0 0 3px #fff8e9)}}
-@media(prefers-reduced-motion:reduce){.scroll-arrows i{animation:none;opacity:.65}}
+
 
 .reel-heading{display:flex;flex-direction:column;align-items:stretch;gap:12px}
 .reel-heading .reel-view-controls{order:-1;align-self:flex-end}
@@ -177,7 +177,7 @@ body.reel-open .footer{display:none}
 .reel-ribbon{filter:url(#reel-text-fuzz)}
 
 @keyframes reel-static{0%,100%{transform:translate(0,0)}20%{transform:translate(17px,-11px)}40%{transform:translate(-13px,19px)}60%{transform:translate(23px,7px)}80%{transform:translate(-7px,-17px)}}
-@media(prefers-reduced-motion:reduce){.reel:before{animation:none}}
+
 
 .reel-heading h2{font-size:clamp(15px,1.3vw,21px)}
 .reel-bottom{flex-direction:column;gap:12px}
@@ -191,7 +191,7 @@ body:not(.webgl-ready):not(.photo-loaded){background:#211b17}
 .loading-brand span:last-child{font-size:.65em;margin-top:.12em}
 .intro-complete .loading-brand,.no-webgl .loading-brand{display:none}
 @media(max-width:700px){.loading-brand{top:35%;font-size:17vw}}
-@media(prefers-reduced-motion:reduce){.loading-brand{display:none}}
+
 
 .loading-brand{top:35%;font-weight:500;color:#fffaf0}
 .loading-brand span{filter:url(#brand-light-reveal)}
@@ -214,7 +214,7 @@ body.reel-open .scene{filter:blur(4px)}
 .reel-heading,.hero-title{translate:calc(var(--cursor-x,0px) * .45) calc(var(--cursor-y,0px) * .45)}
 .grid-view .reel-heading{translate:none}
 @media(max-height:560px){.reel:not(.grid-view) .reel-heading{bottom:calc(50% + var(--reel-size)/2 + 18px);gap:6px}.reel-heading .reel-view-controls button{height:24px}.reel-heading h2{font-size:14px}.reel-bottom{gap:6px;top:calc(50% + var(--reel-size)/2 + 14px)}}
-@media(prefers-reduced-motion:reduce){.scene,#scene,.portrait{transition:none}.reel-track{transform:none}.reel-ribbon{transform:translateY(-50%)}.reel-heading,.hero-title{translate:none}}
+
 
 /* Let the larger images float over the portrait without a visible rail. */
 .reel-ribbon,.reel:before{display:none}
@@ -230,7 +230,7 @@ body.reel-open .scene{filter:blur(4px)}
 .reel:not(.reel-mesh-ready) .is-playing .reel-poster{filter:brightness(.52)}
 .reel:not(.reel-mesh-ready) .reel-video{inset:9% 7%;width:86%;height:82%;object-fit:contain;transform:translateY(130%);transition:transform .95s cubic-bezier(.16,1,.3,1),opacity .3s}
 .reel:not(.reel-mesh-ready) .is-playing .reel-video{transform:translateY(0)}
-@media(prefers-reduced-motion:reduce){.reel:not(.reel-mesh-ready) .reel-poster,.reel:not(.reel-mesh-ready) .reel-video{transition:none}}
+
 
 /* Faster composited response and right aligned navigation. */
 .header nav{left:auto;right:0;transform:none}
@@ -242,7 +242,7 @@ body.reel-open .scene{filter:blur(4px)}
 
 /* Follow the cursor perspective independently of the reel switch scale. */
 .reel-corners{transform:perspective(max(1100px,110vw)) translate3d(var(--cursor-x,0px),var(--cursor-y,0px),0) rotateX(var(--cursor-rx,0deg)) rotateY(var(--cursor-ry,0deg)) translate(-50%,-50%);transform-origin:0 0;will-change:transform}
-@media(prefers-reduced-motion:reduce){.reel-corners{transform:translate(-50%,-50%)}}
+
 
 /* Pastel light leaks live behind the rail, leaving the images untinted. */
 .reel-track:before,.reel-track:after{content:'';position:absolute;inset:-8% -12%;z-index:0;pointer-events:none;filter:blur(32px);-webkit-mask-image:linear-gradient(to bottom,transparent 0%,#000 28%,#000 60%,transparent 96%);mask-image:linear-gradient(to bottom,transparent 0%,#000 28%,#000 60%,transparent 96%)}
@@ -255,13 +255,13 @@ body.reel-open .scene{filter:blur(4px)}
 @media(max-width:700px){.reel-track:before,.reel-track:after{inset:-10% -22%;filter:blur(28px)}}
 
 /* Dim screen-edge glows with transparent falloff on every visible boundary. */
-.reel-side-flares{position:fixed;inset:0;z-index:4;pointer-events:none;transform:none;translate:none;rotate:none;scale:none;opacity:.22}
+.reel-side-flares{position:fixed;inset:0;z-index:4;pointer-events:none;transform:none;translate:none;rotate:none;scale:none;opacity:.42}
 .reel-side-flares span{position:absolute;top:50%;width:clamp(100px,12vw,190px);height:90vh;transform:translateY(-50%);mix-blend-mode:normal;background:radial-gradient(ellipse 100% 50% at 0% 50%,#91795699 0%,#87562b80 18%,#7d355466 32%,#5b397f44 48%,#2e636d26 62%,#4752760d 76%,transparent 90%);filter:blur(22px);-webkit-mask-image:linear-gradient(to bottom,transparent 0%,#000 25%,#000 75%,transparent 100%);mask-image:linear-gradient(to bottom,transparent 0%,#000 25%,#000 75%,transparent 100%)}
-.reel-side-flares span:first-child{left:-24px;opacity:var(--burn-left,0)}
-.reel-side-flares span:last-child{right:-24px;transform:translateY(-50%) scaleX(-1);opacity:var(--burn-right,0)}
+.reel-side-flares span:first-child{left:-12px;opacity:var(--burn-left,0)}
+.reel-side-flares span:last-child{right:-12px;transform:translateY(-50%) scaleX(-1);opacity:var(--burn-right,0)}
 .reel-side-flares span:after{content:none}
-@media(max-width:1100px){.reel-side-flares{opacity:.16}.reel-side-flares span{width:120px;height:82vh;filter:blur(24px)}}
-@media(max-width:700px){.reel-side-flares{opacity:.14}.reel-side-flares span{width:95px;height:80vh;filter:blur(20px)}}
+@media(max-width:1100px){.reel-side-flares{opacity:.34}.reel-side-flares span{width:120px;height:82vh;filter:blur(24px)}}
+@media(max-width:700px){.reel-side-flares{opacity:.30}.reel-side-flares span{width:95px;height:80vh;filter:blur(20px)}}
 
 .reel-track,.reel-card{cursor:grab;user-select:none;-webkit-user-select:none}
 .reel-track.is-dragging,.reel-track.is-dragging .reel-card{cursor:grabbing}
@@ -308,3 +308,71 @@ body.reel-open .scene{filter:blur(4px)}
 
 /* Show the photograph cleanly, without a grain overlay. */
 .scene .grain{display:none}
+
+/* Neutral dark gray intro and trail; avoid black edge shading over particles. */
+body,body:not(.webgl-ready):not(.photo-loaded){background:#1b1b1b}
+.loading-vignette{background:none}
+
+/* Frame the scene with edge shading while keeping its center clear. */
+.shade{background:var(--scene-vignette)}
+
+/* Compact alternate gallery, with a hidden scrollbar and a curved top exit. */
+.project-grid{left:50%;right:auto;width:min(68vw,880px);transform:translateX(-50%);grid-template-columns:repeat(2,minmax(0,1fr));gap:34px 30px;scrollbar-width:none;-ms-overflow-style:none;padding:24px 12px 100px;mask-image:linear-gradient(to bottom,transparent,#000 24px,#000 calc(100% - 28px),transparent)}
+.project-grid::-webkit-scrollbar{display:none}
+.grid-image{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden}
+.project-grid .grid-image img{width:100%;height:100%;aspect-ratio:auto;object-fit:cover}
+.grid-image canvas{display:none;position:absolute;inset:0;width:100%;height:100%;pointer-events:none;filter:url(#reel-moving-noise)}
+.grid-image.is-curling img{visibility:hidden}
+.grid-image.is-curling canvas{display:block}
+.project-grid h3{font-size:16px;margin-top:12px}
+.project-grid p{font-size:11px}
+@media(max-width:700px){.project-grid{left:50%;right:auto;width:88vw;gap:26px 14px;padding:20px 4px 80px}.project-grid h3{font-size:13px}.project-grid p{font-size:10px}}
+
+/* Images roll through a stationary cylinder at the top of the gallery. */
+.grid-image.is-curling canvas{display:none}
+.grid-warp-surface{display:none;position:absolute;z-index:7;pointer-events:none;filter:url(#reel-moving-noise)}
+.grid-view .grid-warp-surface{display:block}
+.project-grid{padding-top:142px;mask-image:linear-gradient(to bottom,#000 calc(100% - 28px),transparent)}
+.reel.grid-view:after{content:'';position:absolute;z-index:7;pointer-events:none;top:160px;left:50%;transform:translateX(-50%);width:min(68vw,880px);height:1px;background:linear-gradient(90deg,transparent,#e7deca45 15%,#e7deca70 50%,#e7deca45 85%,transparent);box-shadow:0 -8px 24px 7px #15151580}
+@media(max-width:700px){.project-grid{padding-top:142px}.reel.grid-view:after{top:150px;width:88vw}}
+
+
+/* Larger gallery cards; images and captions share the concentrated edge bend. */
+.project-grid{width:min(82vw,1120px);padding-top:76px}
+.project-grid figure.is-warping>.grid-image,.project-grid figure.is-warping>figcaption{visibility:hidden}
+.reel.grid-view:after{width:min(82vw,1120px);box-shadow:0 -3px 12px 3px #15151566}
+@media(max-width:700px){.project-grid{width:94vw;padding-top:76px;gap:30px 16px}.reel.grid-view:after{width:94vw}}
+
+
+/* Soft light leaks respond to image contact, without drawing an edge line. */
+.reel.grid-view:after{content:none;box-shadow:none}
+.grid-edge-lights{display:none;position:absolute;inset:0;z-index:7;pointer-events:none}
+.grid-view .grid-edge-lights{display:block}
+.grid-edge-lights span{position:absolute;height:72px;opacity:0;pointer-events:none;filter:blur(16px);background:radial-gradient(ellipse 40% 35% at 34% 50%,#ffe3acb3 0%,#db8ea780 30%,#8b6ab24d 57%,transparent 100%),radial-gradient(ellipse 38% 32% at 70% 50%,#9ddbdc80 0%,#9881be55 40%,transparent 100%);transition:opacity .12s linear}
+@media(max-width:700px){.grid-edge-lights span{filter:blur(12px)}}
+
+
+/* Visible contact glow, with soft boundaries and no illuminated line. */
+.grid-edge-lights{z-index:9}
+.grid-edge-lights span{height:72px;mix-blend-mode:screen;filter:blur(10px);background:radial-gradient(ellipse 46% 28% at 42% 50%,#ffe8c4e6 0%,#f2bd958c 25%,#d785aa66 48%,#9773bb33 72%,transparent 100%),radial-gradient(ellipse 42% 30% at 68% 50%,#b3ece4aa 0%,#a393db66 38%,transparent 100%);will-change:opacity,transform}
+@media(max-width:700px){.grid-edge-lights span{filter:blur(8px)}}
+
+/* Broader warm light bloom where the gallery rolls over the top edge. */
+.grid-edge-lights span{height:96px;filter:blur(11px);background:radial-gradient(ellipse 48% 24% at 44% 50%,#fff4df 0%,#ffd9a6dd 20%,#edb07b99 42%,#ce8ca755 65%,transparent 100%),radial-gradient(ellipse 44% 32% at 70% 50%,#c5e4e9bb 0%,#af92ce77 40%,transparent 100%)}
+@media(max-width:700px){.grid-edge-lights span{filter:blur(9px)}}
+
+/* Vertical gallery supports grabbing as well as wheel and touch scrolling. */
+.project-grid{cursor:grab;user-select:none;-webkit-user-select:none}
+.project-grid.is-dragging,.project-grid.is-dragging *{cursor:grabbing}
+.project-grid img{-webkit-user-drag:none}
+
+/* Keep controls as native SVG/text: shared canvas filters can hide SVG on tablets. */
+.reel .reel-view-controls button,.reel .reel-navigation button,.reel .reel-project-link{filter:none}
+.reel .reel-view-controls button,.reel .reel-navigation button{visibility:visible;opacity:1;flex-shrink:0;pointer-events:auto;position:relative;z-index:10}
+.reel .reel-view-controls button svg,.reel .reel-navigation button svg{display:block;width:24px;height:24px;overflow:visible}
+@media(max-width:1100px),(pointer:coarse){
+  .reel-surface,.reel-ribbon,.grid-warp-surface,.grid-image canvas,.reel-heading h2,.project-grid img,.project-grid h3,.project-grid p{filter:none}
+  .reel-track:before,.reel-track:after{filter:none}
+  .reel:not(.grid-view) .reel-view-controls{min-width:180px;width:clamp(180px,var(--reel-width),320px)}
+  .reel:not(.grid-view) .reel-bottom{width:min(82vw,300px);overflow:visible}
+}

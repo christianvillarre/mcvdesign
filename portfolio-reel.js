@@ -37,7 +37,7 @@
   function syncReelNoise() {
     clearInterval(noiseTimer);
     noiseTimer = 0;
-    if (!open || document.hidden) return;
+    if (!open || document.hidden || touchRendering()) return;
     const mobileNoise = innerWidth <= 700 || touchLayout.matches;
     noiseSvg.querySelector('feFuncA').setAttribute('slope', mobileNoise ? '.05' : '.12');
     if (!noiseFrames.length) {
@@ -60,6 +60,8 @@
       }
     }
     const paintNoise = () => {
+      // Avoid refiltering the large canvases while a touch transition is busy.
+      if (touchRendering() && (dragState || frame || pendingMove || gridDrag || gridScrollTarget !== null)) return;
       noiseImage.setAttribute('href', noiseFrames[noiseIndex++ % noiseFrames.length]);
     };
     paintNoise();
@@ -78,56 +80,324 @@
   let videoRevealStart = 0;
   let exitStart = 0;
   let pendingMove = false;
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const mobileLayout = window.matchMedia('(max-width: 700px)');
   let autoOpenTimer = 0;
   let autoOpenDone = false;
   const items = [
-    { color: '#760e0b', title: 'Magna-Flow', image: 'images/showcase/magna-flow.png', video: 'images/project-videos/magnaflow.mp4' },
-    { color: '#28698f', title: 'Unico Communications', image: 'images/showcase/unico.png', video: 'images/project-videos/unico.mp4' },
-    { color: '#bbc1c7', title: 'Genesis Manufacturing', image: 'images/showcase/genesis-mfg.png', video: '' },
-    { color: '#303a37', title: 'Performante Wraps', image: 'images/showcase/performante.webp', video: 'https://pub-da22c3d9acee4f8b8bd1f025a82f13b6.r2.dev/performante_portfolio.mp4' },
-    { color: '#292929', title: 'All Type', image: 'images/showcase/all-type.png', video: '' }
+    { color: '#173d4b', title: 'Royalty Insurance', image: 'images/showcase/Royalty.jpg', video: '' },
+    { color: '#28698f', title: 'Unico Communications', image: 'images/showcase/unico.jpg', video: 'images/project-videos/unico.mp4' },
+    { color: '#bbc1c7', title: 'Genesis Manufacturing', image: 'images/showcase/Genesis.jpg', video: '' },
+    { color: '#303a37', title: 'Performante Wraps', image: 'images/showcase/Performante%202.jpg', video: 'https://pub-da22c3d9acee4f8b8bd1f025a82f13b6.r2.dev/performante_portfolio.mp4' },
+    { color: '#292929', title: 'All Type', image: 'images/showcase/alltype%201.jpg', video: '' }
   ];
   const projectGrid = document.createElement('div');
   projectGrid.className = 'project-grid';
   projectGrid.hidden = true;
   root.append(projectGrid);
-  const descriptions = ['Environmental services branding and website design.', 'Brand communications and digital design.', 'Manufacturing brand and digital design.', 'Custom vehicle wrap design.', 'Brand identity and design.'];
+  const descriptions = ['Insurance brand and digital design.', 'Brand communications and digital design.', 'Manufacturing brand and digital design.', 'Custom vehicle wrap design.', 'Brand identity and design.'];
   items.forEach((item, index) => {
     const figure = document.createElement('figure');
     const image = document.createElement('img'); image.src = item.image; image.alt = item.title; image.loading = 'lazy';
     const caption = document.createElement('figcaption');
     const title = document.createElement('h3'); title.textContent = item.title;
     const description = document.createElement('p'); description.textContent = descriptions[index];
-    caption.append(title, description); figure.append(image, caption); projectGrid.append(figure);
+    const media = document.createElement('div');
+    media.className = 'grid-image';
+    const curl = document.createElement('canvas');
+    curl.setAttribute('aria-hidden', 'true');
+    media.append(image, curl);
+    caption.append(title, description); figure.append(media, caption); projectGrid.append(figure);
   });
   for (const eventName of ['wheel','pointerdown','pointermove','pointerup','touchmove']) projectGrid.addEventListener(eventName, event => event.stopPropagation(), { passive: true });
+  const gridWarp = document.createElement('canvas');
+  gridWarp.className = 'grid-warp-surface';
+  gridWarp.setAttribute('aria-hidden', 'true');
+  root.append(gridWarp);
+  const gridEdgeLights = document.createElement('div');
+  gridEdgeLights.className = 'grid-edge-lights';
+  gridEdgeLights.setAttribute('aria-hidden', 'true');
+  const edgeLights = Array.from(projectGrid.children, () => {
+    const light = document.createElement('span');
+    gridEdgeLights.append(light);
+    return light;
+  });
+  root.append(gridEdgeLights);
+  const gridSnapshots = new WeakMap();
+  function gridSnapshot(figure, image, rect, ratio) {
+    const cached = gridSnapshots.get(figure);
+    const key = [rect.width, rect.height, ratio].join(':');
+    if (cached && cached.key === key) return cached.canvas;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(rect.width * ratio);
+    canvas.height = Math.ceil(rect.height * ratio);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.scale(ratio, ratio);
+    const imageRect = figure.querySelector('.grid-image').getBoundingClientRect();
+    const aspect = imageRect.width / imageRect.height;
+    const sw = image.naturalWidth / image.naturalHeight > aspect ? image.naturalHeight * aspect : image.naturalWidth;
+    const sh = sw / aspect;
+    ctx.drawImage(image, (image.naturalWidth - sw) / 2, (image.naturalHeight - sh) / 2, sw, sh,
+      0, 0, imageRect.width, imageRect.height);
+    for (const text of figure.querySelectorAll('h3,p')) {
+      const style = getComputedStyle(text);
+      const box = text.getBoundingClientRect();
+      const fontSize = parseFloat(style.fontSize);
+      const lineHeight = parseFloat(style.lineHeight) || fontSize * 1.25;
+      ctx.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
+      ctx.fillStyle = style.color;
+      ctx.textBaseline = 'top';
+      let line = '', y = box.top - rect.top + (lineHeight - fontSize) / 2;
+      for (const word of text.textContent.split(/\s+/)) {
+        const next = line ? line + ' ' + word : word;
+        if (line && ctx.measureText(next).width > box.width) {
+          ctx.fillText(line, box.left - rect.left, y);
+          line = word; y += lineHeight;
+        } else line = next;
+      }
+      if (line) ctx.fillText(line, box.left - rect.left, y);
+    }
+    gridSnapshots.set(figure, { key, canvas });
+    return canvas;
+  }
+  let gridCurlFrame = 0;
+  let gridScrollTarget = null;
+  let gridScrollPosition = 0;
+  let gridLastTime = 0;
+  let gridLastScroll = 0;
+  let gridVelocity = 0;
+  function paintGridCurl(now) {
+    gridCurlFrame = 0;
+    if (projectGrid.hidden) { gridScrollTarget = null; gridLastTime = 0; return; }
+    const dt = gridLastTime ? Math.min(.05, Math.max(.001, (now - gridLastTime) / 1000)) : 1 / 60;
+    gridLastTime = now;
+    if (gridScrollTarget !== null) {
+      const maximum = Math.max(0, projectGrid.scrollHeight - projectGrid.clientHeight);
+      gridScrollTarget = Math.max(0, Math.min(maximum, gridScrollTarget));
+      const distance = gridScrollTarget - gridScrollPosition;
+      gridScrollPosition += distance * (1 - Math.exp(-dt * 8));
+      if (Math.abs(distance) < .1) { gridScrollPosition = gridScrollTarget; gridScrollTarget = null; }
+      projectGrid.scrollTop = gridScrollPosition;
+    }
+    const speed = (projectGrid.scrollTop - gridLastScroll) / (dt * 1000);
+    gridLastScroll = projectGrid.scrollTop;
+    gridVelocity += (speed - gridVelocity) * (1 - Math.exp(-dt * 14));
+    const energy = Math.min(1, Math.abs(gridVelocity) / 1.8);
+    const bounds = projectGrid.getBoundingClientRect();
+    const rootBounds = root.getBoundingClientRect();
+    const ratio = Math.min(devicePixelRatio || 1, 3);
+    const pw = Math.round(bounds.width * ratio), ph = Math.round(bounds.height * ratio);
+    // Read every card's geometry before writing styles to avoid repeated layout
+    // flushes between cards while scrolling.
+    const gridCards = Array.from(projectGrid.children, figure => {
+      const media = figure.querySelector('.grid-image');
+      return { figure, media, image: media.querySelector('img'),
+        rect: figure.getBoundingClientRect(), imageHeight: media.clientHeight };
+    });
+    gridWarp.style.left = (bounds.left - rootBounds.left) + 'px';
+    gridWarp.style.top = (bounds.top - rootBounds.top) + 'px';
+    gridWarp.style.width = bounds.width + 'px';
+    gridWarp.style.height = bounds.height + 'px';
+    if (gridWarp.width !== pw || gridWarp.height !== ph) {
+      gridWarp.width = pw; gridWarp.height = ph;
+    }
+    const ctx = gridWarp.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, bounds.width, bounds.height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    // This cylinder stays fixed in the viewport; every source row passes over it.
+    const radius = 28;
+    const lip = 30;
+    const tangent = lip + radius;
+    const farEdge = tangent - radius * Math.PI / 2;
+    let figureIndex = 0;
+    for (const { figure, media, image, rect, imageHeight } of gridCards) {
+      const top = rect.top - bounds.top;
+      const light = edgeLights[figureIndex++];
+      const entering = Math.max(0, Math.min(1, (tangent - top) / 32));
+      const leaving = Math.max(0, Math.min(1, (top + imageHeight - farEdge) / 40));
+      const contact = projectGrid.scrollTop > 0 && !shortMotion() ? entering * leaving : 0;
+      light.style.left = (rect.left - rootBounds.left) + 'px';
+      light.style.top = (bounds.top - rootBounds.top + lip - 48) + 'px';
+      light.style.width = rect.width + 'px';
+      light.style.opacity = (contact * (.92 + energy * .08)).toFixed(3);
+      light.style.transform = 'scaleY(' + (1 + energy * .45).toFixed(3) + ')';
+      const active = !shortMotion() && top < tangent && top + rect.height > farEdge && image.complete && image.naturalWidth;
+      media.classList.remove('is-curling');
+      // Keep consumed cards hidden until they return below the intake on reverse scroll.
+      const behindEdge = !shortMotion() && top < tangent && image.complete && image.naturalWidth;
+      figure.classList.toggle('is-warping', Boolean(behindEdge));
+      if (!active) continue;
+      const w = rect.width, h = rect.height, left = rect.left - bounds.left;
+      const source = gridSnapshot(figure, image, rect, ratio);
+      if (!source) { figure.classList.remove('is-warping'); continue; }
+      const project = y => y >= tangent ? y : tangent - radius * Math.sin(Math.min(Math.PI / 2, (tangent - y) / radius));
+      // Flat content below the edge is a single draw, not hundreds of strips.
+      const flatStart = Math.max(0, tangent - top);
+      const flatEnd = Math.min(h, bounds.height - top);
+      if (flatEnd > flatStart) {
+        ctx.drawImage(source, 0, flatStart / h * source.height, source.width,
+          (flatEnd - flatStart) / h * source.height, left, top + flatStart, w, flatEnd - flatStart);
+      }
+      ctx.save();
+      // Sample contiguous destination pixels, avoiding overlapping compressed
+      // source strips and their bright seams at the tightest part of the bend.
+      const unproject = y => tangent - radius * Math.asin(Math.max(0, Math.min(1, (tangent - y) / radius)));
+      const curveTop = Math.max(lip, project(Math.max(farEdge, top)));
+      const curveBottom = Math.min(tangent, project(top + h));
+      for (let destY = curveTop; destY < curveBottom;) {
+        const destBottom = Math.min(curveBottom, (Math.floor(destY * ratio + .001) + 1) / ratio);
+        const sourceTop = Math.max(0, unproject(destY) - top);
+        const sourceBottom = Math.min(h, unproject(destBottom) - top);
+        if (sourceBottom > sourceTop) {
+          const midY = (destY + destBottom) / 2;
+          const angle = Math.asin(Math.max(0, Math.min(1, (tangent - midY) / radius)));
+          const depth = radius * (1 - Math.cos(angle));
+          const edgeStretch = Math.sin(angle) ** 2;
+          const rowWidth = w / (1 + depth / 220);
+          const destX = left + (w - rowWidth) / 2;
+          const caption = (sourceTop + sourceBottom) / 2 >= imageHeight;
+          // A narrow optical softness only at the image's disappearing edge.
+          ctx.filter = !caption && midY < lip + 5 ? 'blur(.5px)' : 'none';
+          const fade = Math.max(0, Math.min(1, (midY - lip) / (caption ? 14 : 3)));
+          ctx.globalAlpha = fade * fade * (3 - 2 * fade);
+          ctx.drawImage(source, 0, sourceTop / h * source.height, source.width,
+            (sourceBottom - sourceTop) / h * source.height,
+            destX, destY, rowWidth, destBottom - destY);
+          if (!caption) {
+            ctx.fillStyle = 'rgba(255,173,98,' + (edgeStretch * .10).toFixed(3) + ')';
+            ctx.globalCompositeOperation = 'screen';
+            ctx.fillRect(destX, destY, rowWidth, destBottom - destY);
+            ctx.globalCompositeOperation = 'source-over';
+          }
+        }
+        destY = destBottom;
+      }
+      ctx.restore();
+    }
+    if (gridScrollTarget !== null || Math.abs(gridVelocity) > .015) requestGridCurl();
+  }
+  function requestGridCurl() {
+    if (!gridCurlFrame) gridCurlFrame = requestAnimationFrame(paintGridCurl);
+  }
+  projectGrid.addEventListener('wheel', event => {
+    if (event.ctrlKey || shortMotion() || projectGrid.hidden) return;
+    if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    event.preventDefault();
+    const units = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? projectGrid.clientHeight : 1;
+    if (gridScrollTarget === null) gridScrollPosition = projectGrid.scrollTop;
+    gridScrollTarget = (gridScrollTarget ?? projectGrid.scrollTop) + event.deltaY * units * .60;
+    requestGridCurl();
+  }, { passive: false });
+  projectGrid.addEventListener('pointerdown', () => { gridScrollTarget = null; }, { passive: true });
+  // Mouse/pen dragging complements native touch scrolling in the vertical view.
+  let gridDrag = null;
+  let gridSuppressClickUntil = 0;
+  projectGrid.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'touch' || event.button !== 0 ||
+        event.target.closest('a,button,input,textarea,select')) return;
+    gridScrollTarget = null;
+    gridDrag = { id: event.pointerId, y: event.clientY, scroll: projectGrid.scrollTop,
+      lastY: event.clientY, time: performance.now(), velocity: 0, moved: false };
+    projectGrid.setPointerCapture(event.pointerId);
+  });
+  projectGrid.addEventListener('pointermove', event => {
+    if (!gridDrag || gridDrag.id !== event.pointerId) return;
+    const distance = gridDrag.y - event.clientY;
+    if (!gridDrag.moved && Math.abs(distance) < 4) return;
+    event.preventDefault();
+    const now = performance.now();
+    const dt = now - gridDrag.time;
+    if (dt > 0) gridDrag.velocity = (gridDrag.lastY - event.clientY) / dt;
+    gridDrag.lastY = event.clientY;
+    gridDrag.time = now;
+    gridDrag.moved = true;
+    projectGrid.classList.add('is-dragging');
+    projectGrid.scrollTop = gridDrag.scroll + distance;
+    gridScrollPosition = projectGrid.scrollTop;
+    requestGridCurl();
+  }, { passive: false });
+  function releaseGridDrag(event) {
+    if (!gridDrag || gridDrag.id !== event.pointerId) return;
+    const released = gridDrag;
+    gridDrag = null;
+    projectGrid.classList.remove('is-dragging');
+    if (projectGrid.hasPointerCapture(event.pointerId)) projectGrid.releasePointerCapture(event.pointerId);
+    if (!released.moved) return;
+    gridSuppressClickUntil = performance.now() + 250;
+    if (event.type === 'pointerup' && !shortMotion() && performance.now() - released.time < 90) {
+      const momentum = Math.max(-220, Math.min(220, released.velocity * 120));
+      gridScrollPosition = projectGrid.scrollTop;
+      gridScrollTarget = gridScrollPosition + momentum;
+      requestGridCurl();
+    }
+  }
+  projectGrid.addEventListener('pointerup', releaseGridDrag);
+  projectGrid.addEventListener('pointercancel', releaseGridDrag);
+  projectGrid.addEventListener('lostpointercapture', releaseGridDrag);
+  projectGrid.addEventListener('dragstart', event => event.preventDefault());
+  projectGrid.addEventListener('click', event => {
+    if (performance.now() < gridSuppressClickUntil) { event.preventDefault(); event.stopPropagation(); }
+  }, true);
+  projectGrid.addEventListener('scroll', requestGridCurl, { passive: true });
+  projectGrid.addEventListener('load', requestGridCurl, true);
+  window.addEventListener('resize', requestGridCurl);
   const gridToggle = root.querySelector('.reel-grid-toggle');
-  function setGridMode(value) {
+  function applyGridMode(value) {
     gridMode = value;
     root.classList.toggle('grid-view', value);
     projectGrid.hidden = !value;
+    if (value) requestGridCurl();
     gridToggle.setAttribute('aria-pressed', String(value));
     gridToggle.setAttribute('aria-label', value ? 'Return to reel view' : 'Switch to project grid');
     root.querySelector('#reel-title').textContent = value ? 'Selected work' : items[active].title;
     if (value) { video.pause(); stopVideoPaint(); }
     else { layout(); syncVideo(true); }
   }
+  let viewSwitching = false;
+  async function setGridMode(value) {
+    if (viewSwitching || value === gridMode) return;
+    if (shortMotion() || !root.animate) { applyGridMode(value); return; }
+    viewSwitching = true;
+    gridToggle.disabled = true;
+    let fadeOut, fadeIn;
+    try {
+      fadeOut = root.animate([{ opacity: 1 }, { opacity: 0 }],
+        { duration: 160, easing: 'ease-in', fill: 'forwards' });
+      await fadeOut.finished;
+      if (!open) return;
+      applyGridMode(value);
+      // Prepare the newly visible canvas while the view is still faded out.
+      if (value) {
+        if (gridCurlFrame) cancelAnimationFrame(gridCurlFrame);
+        paintGridCurl(performance.now());
+      }
+      fadeIn = root.animate([{ opacity: 0 }, { opacity: 1 }],
+        { duration: 240, easing: 'ease-out', fill: 'forwards' });
+      await fadeIn.finished;
+    } finally {
+      fadeOut?.cancel();
+      fadeIn?.cancel();
+      gridToggle.disabled = false;
+      viewSwitching = false;
+    }
+  }
   gridToggle.addEventListener('click', () => setGridMode(!gridMode));
   const projectLink = document.createElement('a');
   projectLink.className = 'reel-project-link';
   projectLink.textContent = 'View project';
   root.querySelector('.reel-bottom').prepend(projectLink);
-  const projectLinks = ['https://magna-flow.com', 'https://unicocommunications.com', 'portfolio.html', 'portfolio.html#motion', 'portfolio.html'];
+  const projectLinks = ['portfolio.html', 'https://unicocommunications.com', 'portfolio.html', 'portfolio.html#motion', 'portfolio.html'];
   const count = items.length;
   const modulo = value => ((value % count) + count) % count;
-  const shortMotion = () => reducedMotion.matches || !document.body.classList.contains('motion-enabled');
+  const shortMotion = () => !document.body.classList.contains('motion-enabled');
   // Coarse-pointer tablets use a lighter mesh and faster gesture settling.
   const touchLayout = window.matchMedia('(pointer: coarse)');
   const touchRendering = () => touchLayout.matches || innerWidth <= 1100;
   const entranceDuration = () => touchRendering() ? 900 : 1600;
-  const moveDuration = () => touchRendering() ? (dragSettling ? 400 : 650) : (dragSettling ? 1500 : 1000);
+  const moveDuration = () => touchRendering() ? (dragSettling ? 280 : 650) : (dragSettling ? 550 : 1000);
   let gridMode = false;
   let open = false;
   let position = 0;
@@ -241,11 +511,11 @@
     return viewportWidth <= 700 ? .44 : .47;
   }
   function cardWidth(viewportWidth) {
-    return 2 * cardHalfSpan(viewportWidth) * viewportWidth * (viewportWidth <= 700 ? .76 : .275);
+    return 2 * cardHalfSpan(viewportWidth) * viewportWidth * (viewportWidth <= 700 ? .82 : .31);
   }
   function trackX(slot, viewportWidth) {
-    if (viewportWidth <= 700) return viewportWidth * .76 * slot;
-    return viewportWidth * (viewportWidth <= 700 ? .76 : .275) *
+    if (viewportWidth <= 700) return viewportWidth * .82 * slot;
+    return viewportWidth * (viewportWidth <= 700 ? .82 : .31) *
       (slot + .10 * Math.sign(slot) * Math.max(0, Math.abs(slot) - 1.65) ** 3);
   }
   function trackHeight(x, viewportWidth, cardSize) {
@@ -303,14 +573,14 @@
     width = innerWidth;
     overscan = Math.ceil(width * .20);
     root.style.setProperty('--reel-overscan', overscan + 'px');
-    size = Math.min(cardWidth(width) / (width <= 700 ? 1.08 : 1.5), Math.max(80, innerHeight - 300), innerHeight * .36);
+    size = Math.min(cardWidth(width) / (16 / 9), Math.max(80, innerHeight - 300), innerHeight * .36);
     root.style.setProperty('--reel-size', size.toFixed(1) + 'px');
     root.style.setProperty('--reel-width', cardWidth(width).toFixed(1) + 'px');
     if (!paint) {
       paint = surface.getContext('2d', { alpha: true });
       root.classList.toggle('reel-mesh-ready', Boolean(paint));
     }
-    pixelRatio = Math.min(devicePixelRatio || 1, width <= 700 ? 3 : 1.5);
+    pixelRatio = Math.min(devicePixelRatio || 1, width <= 700 ? 3 : (touchRendering() ? 1.25 : 1.5));
     surface.width = Math.round((width + overscan * 2) * pixelRatio);
     surface.height = Math.round(innerHeight * pixelRatio);
     if (paint) {
@@ -372,6 +642,7 @@
         return;
       }
     }
+    const tabletCrop = touchRendering() && width > 700 ? mobileCrop(media, sx, sy, cropWidth, cropHeight) : null;
     const firstHeight = shape.columns[0].height;
     // Center playback is a single draw; only edge media needs the mesh.
     if (shape.columns.every(c => Math.abs(c.height - firstHeight) < .01) &&
@@ -388,7 +659,7 @@
       const start = Math.max(0, Math.floor((shape.left + width / 2 + overscan) * pixelRatio));
       const end = Math.min(surface.width, Math.ceil((shape.right + width / 2 + overscan) * pixelRatio));
       const halfSpan = cardHalfSpan(width);
-      const spacing = width * (width <= 700 ? .76 : .275);
+      const spacing = width * (width <= 700 ? .82 : .31);
       const invertTrack = x => {
         if (width <= 700) return x / spacing;
         const normalized = Math.abs(x / spacing);
@@ -410,6 +681,13 @@
         const u0 = Math.max(0, Math.min(1, textureU(left)));
         const u1 = Math.max(0, Math.min(1, textureU(right)));
         const height = trackHeight((left + right) / 2, width, size);
+        if (tabletCrop) {
+          // Bounded cached strips avoid transforming the full photo for every column.
+          paint.drawImage(tabletCrop, u0 * tabletCrop.width, 0,
+            Math.max(.001, (u1 - u0) * tabletCrop.width), tabletCrop.height,
+            left, -height / 2, right - left, height);
+          continue;
+        }
         // Sample the full texture through a pixel-aligned window. Cropping
         // each source sliver separately clamps filtering at every boundary.
         const scaleX = (right - left) / ((u1 - u0) * cropWidth);
@@ -676,7 +954,6 @@
   function resetCursor() { cursor.tx = cursor.ty = 0; wakeCursor(); }
   document.documentElement.addEventListener('pointerleave', resetCursor);
   window.addEventListener('blur', resetCursor);
-  reducedMotion.addEventListener('change', resetCursor);
 
   function tick(now) {
     frame = 0;
@@ -896,7 +1173,7 @@
       cards.forEach(card => card.element.classList.remove('is-playing'));
       stopVideoPaint();
     }
-    position = dragState.start + distance / (width * (width <= 700 ? .76 : .275) * (dragState.touch ? .85 : 1.35));
+    position = dragState.start + distance / (width * (width <= 700 ? .82 : .31) * (dragState.touch ? .85 : 1.35));
     moveProgress = .5;
     if (!dragFrame) dragFrame = requestAnimationFrame(function paintDrag() {
       dragFrame = 0;
@@ -972,7 +1249,6 @@
       animate();
     }
   });
-  reducedMotion.addEventListener('change', () => { syncVideo(true); animate(); });
   mobileLayout.addEventListener('change', scheduleMobileReel);
   new MutationObserver(() => {
     if (ready()) loadPosters();
@@ -984,7 +1260,6 @@
   window.addEventListener('resize', syncReelNoise);
   window.addEventListener('portfolio:reelchange', syncReelNoise);
   document.addEventListener('visibilitychange', syncReelNoise);
-  reducedMotion.addEventListener('change', syncReelNoise);
   new MutationObserver(syncReelNoise).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   if (ready()) loadPosters();
   scheduleMobileReel();

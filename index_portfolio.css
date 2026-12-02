@@ -341,7 +341,7 @@ body,body:not(.webgl-ready):not(.photo-loaded){background:#1b1b1b}
 .project-grid{width:min(82vw,1120px);padding-top:76px}
 .project-grid figure.is-warping>.grid-image,.project-grid figure.is-warping>figcaption{visibility:hidden}
 .reel.grid-view:after{width:min(82vw,1120px);box-shadow:0 -3px 12px 3px #15151566}
-@media(max-width:700px){.project-grid{width:94vw;padding-top:76px;gap:30px 16px}.reel.grid-view:after{width:94vw}}
+@media(max-width:700px){.project-grid{width:94vw;padding-top:76px;gap:30px 16px;grid-template-columns:minmax(0,1fr)}.reel.grid-view:after{width:94vw}}
 
 
 /* Soft light leaks respond to image contact, without drawing an edge line. */
